@@ -1,0 +1,5 @@
+{
+  "name": "LyricFlow",
+  "description": "An advanced songwriting assistant that helps you write lyrics with real-time syllable counting, rhyming suggestions, and creative writing methods using Gemini AI.",
+  "requestFramePermissions": []
+}
