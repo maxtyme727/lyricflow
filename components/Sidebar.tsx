@@ -10,9 +10,11 @@ import {
   searchGroundingCheck,
   generateSunoPrompt,
   generateRhymingOptions,
-  analyzeAndExtendBars
+  analyzeAndExtendBars,
+  generateThematicIdeas,
+  analyzeSyllables
 } from '../geminiService';
-import { Genre } from '../types';
+import { Genre, LyricLine } from '../types';
 import { GENRES } from '../constants';
 
 interface SidebarProps {
@@ -22,22 +24,38 @@ interface SidebarProps {
   selectedGenre: Genre;
   songMessage: string;
   deepAnalysisResult?: string;
+  lines: LyricLine[];
 }
 
-const Sidebar: React.FC<SidebarProps> = ({ lastWord, lastLineText, onSuggestionSelect, selectedGenre, songMessage, deepAnalysisResult }) => {
+const Sidebar: React.FC<SidebarProps> = ({ lastWord, lastLineText, onSuggestionSelect, selectedGenre, songMessage, deepAnalysisResult, lines }) => {
   const [activeTab, setActiveTab] = useState<'tools' | 'ideas' | 'chat'>('tools');
-  const [rhymes, setRhymes] = useState<string[]>([]);
+  const [rhymes, setRhymes] = useState<{perfect: string[], near: string[], slant: string[]}>({ perfect: [], near: [], slant: [] });
   const [rhymeBars, setRhymeBars] = useState<string[]>([]);
-  const [rhymeType, setRhymeType] = useState<'perfect' | 'slant'>('perfect');
+  const [rhymeType, setRhymeType] = useState<'perfect' | 'near' | 'slant'>('perfect');
   const [genreGuide, setGenreGuide] = useState<string>('');
   const [loading, setLoading] = useState(false);
   const [rhymeBarsLoading, setRhymeBarsLoading] = useState(false);
   const [analyzerLoading, setAnalyzerLoading] = useState(false);
+  const [metaphorLoading, setMetaphorLoading] = useState(false);
+  const [thematicLoading, setThematicLoading] = useState(false);
+  const [syllableLoading, setSyllableLoading] = useState(false);
   const [manualWord, setManualWord] = useState('');
   
   // Bar Analyzer states
   const [pastedBars, setPastedBars] = useState('');
   const [analyzerResult, setAnalyzerResult] = useState<{analysis: string, suggestions: string[]} | null>(null);
+
+  // Metaphor states
+  const [metaphorTopic, setMetaphorTopic] = useState('');
+  const [metaphors, setMetaphors] = useState<string[]>([]);
+
+  // Thematic states
+  const [mood, setMood] = useState('energetic');
+  const [thematicIdeas, setThematicIdeas] = useState<string[]>([]);
+
+  // Syllable states
+  const [syllableText, setSyllableText] = useState('');
+  const [syllableAnalysis, setSyllableAnalysis] = useState<{breakdown: string[], total: number, alternatives: {original: string, suggestions: string[]}[]} | null>(null);
   
   // Ideas tab
   const [scratchNotes, setScratchNotes] = useState('');
@@ -52,6 +70,7 @@ const Sidebar: React.FC<SidebarProps> = ({ lastWord, lastLineText, onSuggestionS
   const [chatInput, setChatInput] = useState('');
   const [chatHistory, setChatHistory] = useState<{role: 'user' | 'model', text: string}[]>([]);
   const [chatLoading, setChatLoading] = useState(false);
+  const [chatCopySuccess, setChatCopySuccess] = useState(false);
 
   // Search tab states
   const [searchQuery, setSearchQuery] = useState('');
@@ -63,16 +82,30 @@ const Sidebar: React.FC<SidebarProps> = ({ lastWord, lastLineText, onSuggestionS
     if (!chatInput.trim()) return;
     const userMsg = chatInput;
     setChatInput('');
+    
+    // Format history for the API
+    const apiHistory = chatHistory.map(msg => ({
+      role: msg.role,
+      parts: [{ text: msg.text }]
+    }));
+    
     setChatHistory(prev => [...prev, { role: 'user', text: userMsg }]);
     setChatLoading(true);
     try {
-      const response = await songAssistantChat([], userMsg);
+      const response = await songAssistantChat(apiHistory, userMsg);
       setChatHistory(prev => [...prev, { role: 'model', text: response }]);
     } catch (e) {
       console.error(e);
     } finally {
       setChatLoading(false);
     }
+  };
+
+  const handleExportLyrics = () => {
+    const text = lines.map(l => l.text).join('\n');
+    navigator.clipboard.writeText(text);
+    setChatCopySuccess(true);
+    setTimeout(() => setChatCopySuccess(false), 2000);
   };
 
   const handleSearch = async () => {
@@ -93,12 +126,37 @@ const Sidebar: React.FC<SidebarProps> = ({ lastWord, lastLineText, onSuggestionS
     if (!word) return;
     setLoading(true);
     try {
-      const results = await getRhymes(word, rhymeType);
+      const results = await getRhymes(word);
       setRhymes(results);
     } catch (e) {
       console.error(e);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleGenerateThematic = async () => {
+    setThematicLoading(true);
+    try {
+      const ideas = await generateThematicIdeas(selectedGenre, mood);
+      setThematicIdeas(ideas);
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setThematicLoading(false);
+    }
+  };
+
+  const handleAnalyzeSyllables = async () => {
+    if (!syllableText.trim()) return;
+    setSyllableLoading(true);
+    try {
+      const result = await analyzeSyllables(syllableText);
+      setSyllableAnalysis(result);
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setSyllableLoading(false);
     }
   };
 
@@ -128,23 +186,43 @@ const Sidebar: React.FC<SidebarProps> = ({ lastWord, lastLineText, onSuggestionS
     }
   };
 
+  const handleGenerateMetaphors = async () => {
+    if (!metaphorTopic.trim()) return;
+    setMetaphorLoading(true);
+    try {
+      const result = await generateMetaphors(metaphorTopic, selectedGenre, songMessage);
+      // Split by newlines and clean up numbers/bullets
+      const list = result.split('\n').filter(l => l.trim() !== '').map(l => l.replace(/^[\d\.\-\*]+\s*/, '').trim());
+      setMetaphors(list);
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setMetaphorLoading(false);
+    }
+  };
+
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setTranscribing(true);
-    try {
-      const reader = new FileReader();
-      reader.onload = async () => {
+    
+    const reader = new FileReader();
+    reader.onload = async () => {
+      try {
         const base64 = (reader.result as string).split(',')[1];
         const text = await transcribeAudio(base64, file.type);
         setTranscription(text);
-      };
-      reader.readAsDataURL(file);
-    } catch (err) {
-      console.error(err);
-    } finally {
+      } catch (err) {
+        console.error(err);
+      } finally {
+        setTranscribing(false);
+      }
+    };
+    reader.onerror = () => {
+      console.error("Error reading file");
       setTranscribing(false);
-    }
+    };
+    reader.readAsDataURL(file);
   };
 
   const handleRhymeifyNotes = async () => {
@@ -180,9 +258,12 @@ const Sidebar: React.FC<SidebarProps> = ({ lastWord, lastLineText, onSuggestionS
   };
 
   useEffect(() => {
-    setRhymes([]);
+    setRhymes({ perfect: [], near: [], slant: [] });
     setRhymeBars([]);
     setAnalyzerResult(null);
+    setMetaphors([]);
+    setThematicIdeas([]);
+    setSyllableAnalysis(null);
     const fetchGuide = async () => {
       setLoading(true);
       try {
@@ -251,6 +332,7 @@ const Sidebar: React.FC<SidebarProps> = ({ lastWord, lastLineText, onSuggestionS
                 <h3 className="text-xs font-bold text-indigo-400 uppercase">Rhymes</h3>
                 <div className="flex bg-slate-800 rounded-md p-0.5">
                   <button onClick={() => setRhymeType('perfect')} className={`px-2 py-0.5 text-[9px] rounded ${rhymeType === 'perfect' ? 'bg-indigo-600 text-white' : 'text-slate-500'}`}>Perfect</button>
+                  <button onClick={() => setRhymeType('near')} className={`px-2 py-0.5 text-[9px] rounded ${rhymeType === 'near' ? 'bg-indigo-600 text-white' : 'text-slate-500'}`}>Near</button>
                   <button onClick={() => setRhymeType('slant')} className={`px-2 py-0.5 text-[9px] rounded ${rhymeType === 'slant' ? 'bg-indigo-600 text-white' : 'text-slate-500'}`}>Slant</button>
                 </div>
               </div>
@@ -259,7 +341,7 @@ const Sidebar: React.FC<SidebarProps> = ({ lastWord, lastLineText, onSuggestionS
                 <button onClick={() => fetchRhymes('')} className="bg-indigo-600 p-2 rounded-lg"><svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg></button>
               </div>
               <div className="grid grid-cols-3 gap-1 max-h-40 overflow-y-auto">
-                {rhymes.map((r, i) => (
+                {rhymes[rhymeType]?.map((r, i) => (
                   <button key={i} onClick={() => onSuggestionSelect(r)} className="bg-slate-800 hover:bg-slate-700 p-1.5 rounded text-[10px] text-slate-300 border border-slate-700 transition-all">{r}</button>
                 ))}
               </div>
@@ -333,6 +415,96 @@ const Sidebar: React.FC<SidebarProps> = ({ lastWord, lastLineText, onSuggestionS
               )}
             </div>
 
+            <div className="flex flex-col gap-4 bg-purple-900/10 p-4 rounded-xl border border-purple-500/20">
+              <h3 className="text-xs font-bold text-purple-400 uppercase">Metaphor Creator</h3>
+              <div className="flex gap-2">
+                <input 
+                  type="text" 
+                  placeholder="Topic (e.g., 'heartbreak', 'city lights')..." 
+                  className="flex-1 bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:ring-1 focus:ring-purple-500 outline-none"
+                  value={metaphorTopic}
+                  onChange={(e) => setMetaphorTopic(e.target.value)}
+                  onKeyPress={(e) => e.key === 'Enter' && handleGenerateMetaphors()}
+                />
+                <button 
+                  onClick={handleGenerateMetaphors} 
+                  disabled={metaphorLoading || !metaphorTopic.trim()}
+                  className="bg-purple-600 hover:bg-purple-500 disabled:bg-slate-800 p-2 rounded-lg transition-all active:scale-95"
+                >
+                  {metaphorLoading ? (
+                    <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin"></div>
+                  ) : (
+                    <svg className="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+                  )}
+                </button>
+              </div>
+              {metaphors.length > 0 && (
+                <div className="space-y-2 mt-2">
+                  {metaphors.map((m, i) => (
+                    <button 
+                      key={i} 
+                      onClick={() => onSuggestionSelect(m)} 
+                      className="w-full text-left bg-slate-800/60 hover:bg-slate-700 p-2.5 rounded-lg text-[10px] text-slate-200 border border-slate-700 transition-all"
+                    >
+                      {m}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-col gap-4 bg-cyan-900/10 p-4 rounded-xl border border-cyan-500/20">
+              <h3 className="text-xs font-bold text-cyan-400 uppercase">Syllable Lab</h3>
+              <div className="flex gap-2">
+                <input 
+                  type="text" 
+                  placeholder="Analyze word/phrase..." 
+                  className="flex-1 bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:ring-1 focus:ring-cyan-500 outline-none"
+                  value={syllableText}
+                  onChange={(e) => setSyllableText(e.target.value)}
+                  onKeyPress={(e) => e.key === 'Enter' && handleAnalyzeSyllables()}
+                />
+                <button 
+                  onClick={handleAnalyzeSyllables} 
+                  disabled={syllableLoading || !syllableText.trim()}
+                  className="bg-cyan-600 hover:bg-cyan-500 disabled:bg-slate-800 p-2 rounded-lg transition-all active:scale-95"
+                >
+                  {syllableLoading ? (
+                    <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin"></div>
+                  ) : (
+                    <svg className="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01"/></svg>
+                  )}
+                </button>
+              </div>
+              {syllableAnalysis && (
+                <div className="space-y-3 mt-2 animate-in fade-in slide-in-from-top-2">
+                  <div className="flex items-center justify-between bg-slate-800/50 p-2 rounded-lg border border-slate-700">
+                    <div className="flex flex-wrap gap-1">
+                      {syllableAnalysis.breakdown.map((b, i) => (
+                        <span key={i} className="text-[10px] text-cyan-300 font-mono bg-cyan-900/30 px-1.5 py-0.5 rounded">{b}</span>
+                      ))}
+                    </div>
+                    <span className="text-[10px] font-black text-slate-400 bg-slate-800 px-2 py-0.5 rounded-full border border-slate-700">{syllableAnalysis.total} total</span>
+                  </div>
+                  {syllableAnalysis.alternatives.length > 0 && (
+                    <div className="space-y-2">
+                      <span className="text-[9px] font-bold text-cyan-500 uppercase">Alternatives</span>
+                      {syllableAnalysis.alternatives.map((alt, i) => (
+                        <div key={i} className="text-[10px] text-slate-300">
+                          <span className="text-slate-500 italic mr-2">{alt.original}:</span>
+                          <div className="flex flex-wrap gap-1 mt-1">
+                            {alt.suggestions.map((s, j) => (
+                              <button key={j} onClick={() => onSuggestionSelect(s.replace(/\s\(\d+\)$/, ''))} className="bg-slate-800 hover:bg-slate-700 px-2 py-1 rounded text-cyan-200 border border-slate-700 transition-all">{s}</button>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
             <div className="flex flex-col gap-4 border-t border-slate-800 pt-6">
               <h3 className="text-xs font-bold text-pink-400 uppercase">Grounding Search</h3>
               <div className="flex gap-2">
@@ -353,6 +525,50 @@ const Sidebar: React.FC<SidebarProps> = ({ lastWord, lastLineText, onSuggestionS
           </>
         ) : activeTab === 'ideas' ? (
           <>
+            <div className="flex flex-col gap-4 bg-orange-900/10 p-4 rounded-xl border border-orange-500/20">
+              <h3 className="text-xs font-bold text-orange-400 uppercase">Thematic Generator</h3>
+              <div className="flex gap-2">
+                <select 
+                  value={mood} 
+                  onChange={(e) => setMood(e.target.value)}
+                  className="flex-1 bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:ring-1 focus:ring-orange-500 outline-none"
+                >
+                  <option value="energetic">Energetic</option>
+                  <option value="happy">Happy</option>
+                  <option value="sad">Sad</option>
+                  <option value="angry">Angry</option>
+                  <option value="hopeful">Hopeful</option>
+                  <option value="chill">Chill</option>
+                  <option value="dark">Dark</option>
+                  <option value="romantic">Romantic</option>
+                </select>
+                <button 
+                  onClick={handleGenerateThematic} 
+                  disabled={thematicLoading}
+                  className="bg-orange-600 hover:bg-orange-500 disabled:bg-slate-800 p-2 rounded-lg transition-all active:scale-95"
+                >
+                  {thematicLoading ? (
+                    <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin"></div>
+                  ) : (
+                    <svg className="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+                  )}
+                </button>
+              </div>
+              {thematicIdeas.length > 0 && (
+                <div className="space-y-2 mt-2 max-h-40 overflow-y-auto scrollbar-thin">
+                  {thematicIdeas.map((idea, i) => (
+                    <button 
+                      key={i} 
+                      onClick={() => onSuggestionSelect(idea)} 
+                      className="w-full text-left bg-slate-800/60 hover:bg-slate-700 p-2.5 rounded-lg text-[10px] text-slate-200 border border-slate-700 transition-all"
+                    >
+                      {idea}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
             <div className="flex flex-col gap-4 bg-pink-900/10 p-4 rounded-xl border border-pink-900/20">
               <h3 className="text-xs font-bold text-pink-400 uppercase">Voice Transcribe</h3>
               <input type="file" ref={fileInputRef} className="hidden" accept="audio/*" onChange={handleFileUpload}/>
@@ -429,6 +645,25 @@ const Sidebar: React.FC<SidebarProps> = ({ lastWord, lastLineText, onSuggestionS
           </>
         ) : (
           <div className="flex flex-col h-full gap-4">
+             <div className="flex items-center justify-between px-2 pb-2 border-b border-slate-800">
+                <span className="text-[10px] font-black uppercase text-slate-500 tracking-widest">Song Assistant</span>
+                <button 
+                  onClick={handleExportLyrics}
+                  className={`text-[9px] font-bold uppercase tracking-wider flex items-center gap-1 transition-colors ${chatCopySuccess ? 'text-emerald-400' : 'text-indigo-400 hover:text-indigo-300'}`}
+                >
+                  {chatCopySuccess ? (
+                    <>
+                      <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 13l4 4L19 7" /></svg>
+                      Copied!
+                    </>
+                  ) : (
+                    <>
+                      <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3" /></svg>
+                      Copy Lyrics
+                    </>
+                  )}
+                </button>
+             </div>
              <div className="flex-1 space-y-4 overflow-y-auto pr-2 pb-4 scrollbar-thin">
                 {chatHistory.length === 0 && (
                   <div className="text-center py-10 opacity-50">

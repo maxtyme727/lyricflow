@@ -1,10 +1,10 @@
 
 import React, { useState, useCallback, useMemo, useEffect } from 'react';
 import { LyricLine, WritingMethod, Genre } from './types';
-import { WRITING_METHODS, GENRES } from './constants';
+import { WRITING_METHODS, GENRES, SONG_STRUCTURES } from './constants';
 import { countSyllables } from './utils';
 import Sidebar from './components/Sidebar';
-import { suggestNextLine, analyzeStructure, generateFullBars, deepRhymeAnalysis } from './geminiService';
+import { suggestNextLine, analyzeStructure, generateFullBars, deepRhymeAnalysis, getLineSuggestions } from './geminiService';
 
 const App: React.FC = () => {
   const [lines, setLines] = useState<LyricLine[]>([{ id: '1', text: '', syllables: 0 }]);
@@ -14,8 +14,50 @@ const App: React.FC = () => {
   const [isAiSuggesting, setIsAiSuggesting] = useState(false);
   const [isGeneratingBars, setIsGeneratingBars] = useState(false);
   const [isDeepAnalyzing, setIsDeepAnalyzing] = useState(false);
+  const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [analysis, setAnalysis] = useState<string>('');
   const [deepResult, setDeepResult] = useState<string>('');
+  const [activeSuggestionId, setActiveSuggestionId] = useState<string | null>(null);
+  const [lineSuggestions, setLineSuggestions] = useState<string[]>([]);
+  const [isFetchingSuggestions, setIsFetchingSuggestions] = useState(false);
+
+  const applyStructure = (structureId: string) => {
+    const structure = SONG_STRUCTURES.find(s => s.id === structureId);
+    if (!structure) return;
+
+    const newLines: LyricLine[] = [];
+    structure.sections.forEach((section, index) => {
+      newLines.push({
+        id: Math.random().toString(36).substr(2, 9),
+        text: section,
+        syllables: 0
+      });
+      // Add an empty line for writing
+      newLines.push({
+        id: Math.random().toString(36).substr(2, 9),
+        text: '',
+        syllables: 0
+      });
+      // Add spacing unless it's the last section
+      if (index < structure.sections.length - 1) {
+         newLines.push({
+          id: Math.random().toString(36).substr(2, 9),
+          text: '',
+          syllables: 0
+        });
+      }
+    });
+
+    if (lines.length === 1 && lines[0].text === '') {
+      setLines(newLines);
+    } else {
+      if (window.confirm('Replace current lyrics with this structure? Cancel to append instead.')) {
+        setLines(newLines);
+      } else {
+        setLines(prev => [...prev, ...newLines]);
+      }
+    }
+  };
 
   useEffect(() => {
     setAnalysis('');
@@ -103,11 +145,14 @@ const App: React.FC = () => {
   const handleAnalyze = async () => {
     const fullText = lines.map(l => l.text).join('\n');
     if (!fullText.trim()) return;
+    setIsAnalyzing(true);
     try {
       const result = await analyzeStructure(fullText);
       setAnalysis(result);
     } catch (e) {
       console.error(e);
+    } finally {
+      setIsAnalyzing(false);
     }
   };
 
@@ -132,6 +177,32 @@ const App: React.FC = () => {
     }
     return groups;
   }, [lines]);
+
+  const handleFetchLineSuggestions = async (lineId: string, text: string) => {
+    if (!text.trim()) return;
+    setActiveSuggestionId(lineId);
+    setIsFetchingSuggestions(true);
+    setLineSuggestions([]);
+    
+    // Get context (previous line)
+    const lineIndex = lines.findIndex(l => l.id === lineId);
+    const context = lineIndex > 0 ? lines[lineIndex - 1].text : '';
+
+    try {
+      const suggestions = await getLineSuggestions(text, currentGenre, context);
+      setLineSuggestions(suggestions);
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setIsFetchingSuggestions(false);
+    }
+  };
+
+  const applyLineSuggestion = (lineId: string, newText: string) => {
+    handleLineChange(lineId, newText);
+    setActiveSuggestionId(null);
+    setLineSuggestions([]);
+  };
 
   const calculateFlowScore = (group: LyricLine[]) => {
     const counts = group.filter(l => l.text.trim() !== '').map(l => l.syllables);
@@ -177,6 +248,18 @@ const App: React.FC = () => {
               <option key={g.id} value={g.id}>{g.name}</option>
             ))}
           </select>
+
+          <select 
+            onChange={(e) => applyStructure(e.target.value)}
+            value=""
+            className="bg-slate-900 border border-white/10 rounded-xl px-4 py-2.5 text-[11px] font-bold uppercase tracking-wider text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          >
+            <option value="" disabled>Structure Template</option>
+            {SONG_STRUCTURES.map(s => (
+              <option key={s.id} value={s.id}>{s.name}</option>
+            ))}
+          </select>
+
           <button 
             onClick={handleDeepThink}
             disabled={isDeepAnalyzing}
@@ -244,15 +327,49 @@ const App: React.FC = () => {
                         <div className="w-14 text-right text-[10px] text-slate-800 font-mono font-black tracking-tighter group-focus-within/line:text-indigo-600 transition-colors">
                           {(groupIdx + 1)}.{ (lineIdx + 1) }
                         </div>
-                        <div className="relative flex-1">
+                        <div className="relative flex-1 group/input">
                           <input
                             type="text"
                             value={line.text}
                             onChange={(e) => handleLineChange(line.id, e.target.value)}
                             placeholder={lineIdx === 0 && groupIdx === 0 ? "Drop your opening bar..." : "Next bar..."}
-                            className="w-full bg-transparent border-none outline-none text-xl md:text-2xl py-3 font-semibold text-slate-100 placeholder:text-slate-900 tracking-tight transition-all"
+                            className="w-full bg-transparent border-none outline-none text-xl md:text-2xl py-3 font-semibold text-slate-100 placeholder:text-slate-900 tracking-tight transition-all pr-8"
                           />
+                          <button 
+                            onClick={() => activeSuggestionId === line.id ? setActiveSuggestionId(null) : handleFetchLineSuggestions(line.id, line.text)}
+                            className={`absolute right-0 top-1/2 -translate-y-1/2 p-1.5 rounded-lg transition-all ${activeSuggestionId === line.id ? 'text-indigo-400 bg-indigo-500/10' : 'text-slate-600 opacity-0 group-hover/input:opacity-100 hover:text-indigo-400 hover:bg-slate-800'}`}
+                            title="Get AI Suggestions"
+                          >
+                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+                          </button>
                           <div className="absolute inset-x-0 bottom-0 h-px bg-slate-800/50 group-focus-within/line:bg-indigo-500 group-focus-within/line:h-[2px] shadow-indigo-500/50 transition-all duration-300"></div>
+                          
+                          {activeSuggestionId === line.id && (
+                            <div className="absolute top-full left-0 z-50 mt-2 w-full bg-slate-900 border border-indigo-500/30 rounded-xl shadow-2xl p-3 animate-in fade-in slide-in-from-top-2">
+                              <div className="flex items-center justify-between mb-2">
+                                <span className="text-[9px] font-black uppercase text-indigo-400 tracking-widest">AI Improvements</span>
+                                <button onClick={() => setActiveSuggestionId(null)} className="text-slate-500 hover:text-white"><svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12"/></svg></button>
+                              </div>
+                              {isFetchingSuggestions ? (
+                                <div className="flex justify-center py-4">
+                                  <div className="w-4 h-4 border-2 border-indigo-500/30 border-t-indigo-500 rounded-full animate-spin"></div>
+                                </div>
+                              ) : (
+                                <div className="space-y-1">
+                                  {lineSuggestions.map((suggestion, i) => (
+                                    <button
+                                      key={i}
+                                      onClick={() => applyLineSuggestion(line.id, suggestion)}
+                                      className="w-full text-left p-2 rounded-lg hover:bg-indigo-500/10 text-slate-300 hover:text-white text-sm transition-colors flex items-center gap-2 group/sugg"
+                                    >
+                                      <span className="text-[9px] font-mono text-slate-600 group-hover/sugg:text-indigo-500 w-4">{i+1}.</span>
+                                      {suggestion}
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          )}
                         </div>
                         <div className={`w-12 h-12 flex items-center justify-center text-[11px] font-mono font-black rounded-xl border transition-all duration-500 ${
                           line.syllables === 0 ? 'opacity-0 scale-75' :
@@ -301,6 +418,13 @@ const App: React.FC = () => {
               >
                 {isAiSuggesting ? "Cooking..." : "Fast Ghostwrite"}
               </button>
+              <button 
+                onClick={handleAnalyze}
+                disabled={isAnalyzing || !lines[0].text}
+                className="flex items-center gap-3 px-8 py-4 bg-slate-900/50 hover:bg-slate-800 border border-white/5 rounded-2xl text-[11px] font-black uppercase tracking-[0.2em] text-slate-300 hover:text-white transition-all active:scale-95"
+              >
+                {isAnalyzing ? "Auditing..." : "Audit Structure"}
+              </button>
             </div>
 
             {analysis && (
@@ -323,6 +447,7 @@ const App: React.FC = () => {
           selectedGenre={currentGenre}
           songMessage={songMessage}
           deepAnalysisResult={deepResult}
+          lines={lines}
           onSuggestionSelect={(content) => {
             const lastLineIdx = lines.length - 1;
             const lastLine = lines[lastLineIdx];

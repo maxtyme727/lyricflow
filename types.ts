@@ -5,7 +5,7 @@ export interface LyricLine {
   syllables: number;
 }
 
-export type WritingMethod = 'freestyle' | 'object-writing' | 'rhyme-first' | 'sensory';
+export type WritingMethod = 'freestyle' | 'object-writing' | 'rhyme-first' | 'sensory' | 'story-teller' | 'call-and-response' | 'freewriting' | 'corrido-mode';
 
 export type Genre = 'pop' | 'rock' | 'country' | 'hip-hop' | 'folk' | 'r&b' | 'trap' | 'oldie' | 'love' | 'corrido';
 
@@ -29,7 +29,10 @@ export interface GenreConfig {
   structure: string;
 }
 
-export interface TranscriptionResult {
-  text: string;
-  timestamp: number;
+export type SongStructure = 'verse-chorus' | 'aaba' | 'verse-chorus-bridge' | 'pop-structure';
+
+export interface SongStructureConfig {
+  id: SongStructure;
+  name: string;
+  sections: string[];
 }

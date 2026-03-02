@@ -25,6 +25,30 @@ export const WRITING_METHODS: WritingMethodConfig[] = [
     name: 'Sense Bound',
     description: 'Forcing a line for each of the five senses.',
     instructions: 'Challenge yourself: write one line for Sight, one for Sound, one for Touch, etc.'
+  },
+  {
+    id: 'story-teller',
+    name: 'Story Teller',
+    description: 'Focus on narrative progression, characters, and plot.',
+    instructions: 'Write your lyrics like a story. Establish a setting, introduce a conflict, and build to a resolution.'
+  },
+  {
+    id: 'call-and-response',
+    name: 'Call & Response',
+    description: 'Create a dialogue between lead vocals and backing vocals.',
+    instructions: 'Write a line (Call) and then write a response to it. Great for choruses and group anthems.'
+  },
+  {
+    id: 'freewriting',
+    name: 'Freewriting',
+    description: 'Write continuously without editing or stopping.',
+    instructions: 'Set a timer for 5-10 minutes. Write whatever comes to mind without stopping to correct or judge. Capture the raw flow.'
+  },
+  {
+    id: 'corrido-mode',
+    name: 'Corrido Mode',
+    description: 'Specialized mode for writing Mexican Corridos.',
+    instructions: 'Focus on storytelling, honor, and legacy. Use 3/4 time signature rhythm (waltz). Structure often follows a strict rhyme scheme (ABCB) and tells a chronological story.'
   }
 ];
 
@@ -91,6 +115,29 @@ export const GENRES: GenreConfig[] = [
     themes: ['Nature', 'History', 'Simple Truths', 'Melancholy'],
     vocabulary: 'Poetic, acoustic imagery, archaic or timeless words.',
     structure: 'Strophic (AABB) or Verse-Chorus'
+  }
+];
+
+export const SONG_STRUCTURES: import('./types').SongStructureConfig[] = [
+  {
+    id: 'verse-chorus',
+    name: 'Verse-Chorus',
+    sections: ['[Verse 1]', '[Chorus]', '[Verse 2]', '[Chorus]']
+  },
+  {
+    id: 'verse-chorus-bridge',
+    name: 'Verse-Chorus-Bridge',
+    sections: ['[Verse 1]', '[Chorus]', '[Verse 2]', '[Chorus]', '[Bridge]', '[Chorus]']
+  },
+  {
+    id: 'pop-structure',
+    name: 'Pop Standard',
+    sections: ['[Intro]', '[Verse 1]', '[Chorus]', '[Verse 2]', '[Chorus]', '[Bridge]', '[Chorus]', '[Outro]']
+  },
+  {
+    id: 'aaba',
+    name: 'AABA (Classic)',
+    sections: ['[Verse 1]', '[Verse 2]', '[Bridge]', '[Verse 3]']
   }
 ];
 

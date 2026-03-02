@@ -92,6 +92,7 @@ export const songAssistantChat = async (history: {role: 'user' | 'model', parts:
   const ai = getAI();
   const chat = ai.chats.create({
     model: 'gemini-3-pro-preview',
+    history: history,
     config: {
       systemInstruction: "You are a world-class songwriting coach. Help the user with lyrics, rhymes, story structure, and music theory. Be encouraging and creative.",
     }
@@ -101,17 +102,98 @@ export const songAssistantChat = async (history: {role: 'user' | 'model', parts:
   return response.text;
 };
 
-export const getRhymes = async (word: string, type: 'perfect' | 'slant' = 'perfect') => {
+export const getRhymes = async (word: string) => {
   const ai = getAI();
   const response = await withRetry(() => ai.models.generateContent({
     model: 'gemini-3-flash-preview',
-    contents: `Suggest 15 ${type} rhymes for the word "${word}". Return as a simple comma-separated list of words only.`,
+    contents: `Find rhymes for the word "${word}". 
+    Return a JSON object with three arrays: "perfect", "near", and "slant".
+    Limit to 10 words per category.
+    Example: {"perfect": ["cat", "bat"], "near": ["bad", "pad"], "slant": ["cut", "bet"]}`,
     config: {
+      responseMimeType: "application/json",
+      responseSchema: {
+        type: Type.OBJECT,
+        properties: {
+          perfect: { type: Type.ARRAY, items: { type: Type.STRING } },
+          near: { type: Type.ARRAY, items: { type: Type.STRING } },
+          slant: { type: Type.ARRAY, items: { type: Type.STRING } }
+        }
+      },
       temperature: 0.7,
-      maxOutputTokens: 150,
     }
   }));
-  return response.text.split(',').map(s => s.trim().replace(/[^a-zA-Z]/g, ''));
+  try {
+    return JSON.parse(response.text);
+  } catch (e) {
+    return { perfect: [], near: [], slant: [] };
+  }
+};
+
+export const generateThematicIdeas = async (genre: string, mood: string) => {
+  const ai = getAI();
+  const response = await withRetry(() => ai.models.generateContent({
+    model: 'gemini-3-flash-preview',
+    contents: `Generate 10 creative songwriting prompts and keywords for a ${mood} ${genre} song.
+    Return as a JSON array of strings.`,
+    config: {
+      responseMimeType: "application/json",
+      responseSchema: {
+        type: Type.ARRAY,
+        items: { type: Type.STRING }
+      },
+      temperature: 0.9,
+    }
+  }));
+  try {
+    return JSON.parse(response.text);
+  } catch (e) {
+    return [];
+  }
+};
+
+export const analyzeSyllables = async (text: string) => {
+  const ai = getAI();
+  const response = await withRetry(() => ai.models.generateContent({
+    model: 'gemini-3-flash-preview',
+    contents: `Analyze the syllables in the text: "${text}".
+    1. Provide a breakdown of syllables per word (e.g. "hel-lo (2)").
+    2. Suggest 3 alternative words/phrases with different syllable counts for the main concepts.
+    
+    Return JSON:
+    {
+      "breakdown": ["word-1 (1)", "word-2 (2)"],
+      "total": 3,
+      "alternatives": [
+        {"original": "word", "suggestions": ["alt1 (1)", "alt2 (3)"]}
+      ]
+    }`,
+    config: {
+      responseMimeType: "application/json",
+      responseSchema: {
+        type: Type.OBJECT,
+        properties: {
+          breakdown: { type: Type.ARRAY, items: { type: Type.STRING } },
+          total: { type: Type.NUMBER },
+          alternatives: { 
+            type: Type.ARRAY, 
+            items: { 
+              type: Type.OBJECT,
+              properties: {
+                original: { type: Type.STRING },
+                suggestions: { type: Type.ARRAY, items: { type: Type.STRING } }
+              }
+            } 
+          }
+        }
+      }
+    }
+  }));
+  try {
+    return JSON.parse(response.text);
+  } catch (e) {
+    return null;
+  }
 };
 
 export const generateRhymingOptions = async (lastLine: string, genre: string, message: string) => {
@@ -278,6 +360,35 @@ export const analyzeStructure = async (lyrics: string) => {
   return response.text;
 };
 
+export const getLineSuggestions = async (line: string, genre: string, context: string) => {
+  const ai = getAI();
+  const response = await withRetry(() => ai.models.generateContent({
+    model: 'gemini-3-flash-preview',
+    contents: `Analyze this lyric line: "${line}".
+    Context: "${context}".
+    Genre: ${genre}.
+    
+    Provide 3 alternative versions of this line to improve:
+    1. Word choice (more impactful verbs/imagery).
+    2. Syllable count/flow (better rhythm).
+    3. Rhyme potential (easier to rhyme with).
+    
+    Return as JSON array of strings.`,
+    config: {
+      responseMimeType: "application/json",
+      responseSchema: {
+        type: Type.ARRAY,
+        items: { type: Type.STRING }
+      },
+      temperature: 0.7,
+    }
+  }));
+  try {
+    return JSON.parse(response.text);
+  } catch (e) {
+    return [];
+  }
+};
 export const generateMetaphors = async (topic: string, genre: string, message: string) => {
   const ai = getAI();
   const response = await withRetry(() => ai.models.generateContent({
